@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>A* Map Editor Pro</title>
+    <style>
+        body { 
+            font-family: sans-serif; 
+            background: #222; 
+            color: #fff; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            margin: 0; 
+            padding: 20px; 
+            overflow: auto;
+        }
+        .controls { 
+            background: #333; 
+            padding: 15px; 
+            border-radius: 8px; 
+            margin-bottom: 15px; 
+            display: flex; 
+            gap: 15px; 
+            flex-wrap: wrap; 
+            align-items: center; 
+            max-width: 1400px;
+        }
+        .canvas-container {
+            border: 1px solid #555;
+            background: #000;
+            overflow: auto;
+            max-width: 90vw;
+            max-height: 70vh;
+            border-radius: 8px;
+            box-shadow: 0 0 20px rgba(0,0,0,0.5);
+        }
+        canvas { 
+            transform-origin: top left;
+            cursor: crosshair; 
+            display: block;
+        }
+        label { font-size: 14px; }
+        input[type="number"] { width: 60px; padding: 5px; }
+        button { 
+            padding: 8px 15px; 
+            cursor: pointer; 
+            background: #4CAF50; 
+            color: white; 
+            border: none; 
+            border-radius: 4px; 
+            font-weight: bold; 
+        }
+        button:hover { background: #45a049; }
+        button.danger { background: #f44336; }
+        button.danger:hover { background: #d32f2f; }
+        button.active { background: #2196F3; }
+        button.secondary { background: #FF9800; }
+        button.secondary:hover { background: #F57C00; }
+        
+        .palette { display: flex; gap: 5px; margin-left: 10px; }
+        .brush-btn { 
+            width: 40px; 
+            height: 40px; 
+            border: 2px solid transparent; 
+            cursor: pointer; 
+            border-radius: 4px; 
+            transition: transform 0.1s; 
+        }
+        .brush-btn.active { 
+            border-color: white; 
+            transform: scale(1.1); 
+            box-shadow: 0 0 10px rgba(255,255,255,0.5); 
+        }
+        
+        .tool-btn { padding: 8px 12px; margin-right: 5px; }
+        .tool-btn.active { background: #2196F3; }
+        
+        .zoom-controls { display: flex; align-items: center; gap: 10px; }
+        .zoom-btn { width: 40px; height: 40px; padding: 0; font-size: 18px; }
+        .zoom-level { min-width: 60px; text-align: center; }
+        
+        /* TODO Цвета кистей */ 
+        .b-walk { background-color: rgba(30, 185, 212, 0.5); }
+        .b-road { background-color: rgba(119, 40, 40, 0.3); }
+        .b-grass { background-color: rgba(40, 156, 36, 0.3); }
+        .b-water { background-color: rgba(132, 0, 255, 0.7); }
+        .b-fence { background-color: rgba(53, 1, 1, 0.5); }
+        .b-buidling { background-color: rgba(66, 65, 0, 0.5); }
+        
+        .info { color: #aaa; font-size: 12px; margin-top: 10px; text-align: center; }
+        .file-input-wrapper { position: relative; overflow: hidden; display: inline-block; }
+        .file-input-wrapper input[type=file] { font-size: 100px; position: absolute; left: 0; top: 0; opacity: 0; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+    <div class="controls">
+        <div>
+            <label>📁 Карта:</label><br>
+            <div class="file-input-wrapper">
+                <button class="secondary">📂 Загрузить</button>
+                <input type="file" id="imageLoader" accept="image/*">
+            </div>
+        </div>
+        <div>
+            <label>📄 JSON:</label><br>
+            <div class="file-input-wrapper">
+                <button class="secondary">📥 Импорт</button>
+                <input type="file" id="jsonLoader" accept=".json">
+            </div>
+        </div>
+        <div>
+            <label>🔲 Клетка (px):</label><br>
+            <input type="number" id="gridSize" value="8" min="4" step="4">
+        </div>
+        <div class="zoom-controls">
+            <label>🔍 Zoom:</label>
+            <button class="zoom-btn" onclick="setZoom(-0.25)">−</button>
+            <span class="zoom-level" id="zoomLevel">100%</span>
+            <button class="zoom-btn" onclick="setZoom(0.25)">+</button>
+            <button onclick="resetZoom()">100%</button>
+        </div>
+        <div>
+            <label>🛠 Инструмент:</label><br>
+            <button class="tool-btn active" id="btnBrush" onclick="setTool('brush')">🖌 Кисть</button>
+            <button class="tool-btn" id="btnRect" onclick="setTool('rect')">⬜ Прямоугольник</button>
+            <button class="tool-btn" id="btnLine" onclick="setTool('line')">📏 Линия</button>
+        </div>
+        <div>
+            <label>🎨 Кисть (Вес):</label><br> <!-- TODO КИСТИ-->
+            <div class="palette">
+                <button class="brush-btn b-walk active" onclick="setBrush(1, this)" title="Проходимость: 1 (Дорожка)"></button>
+                <button class="brush-btn b-road" onclick="setBrush(100, this)" title="Проходимость: 100 (Проезжая часть)"></button>
+                <button class="brush-btn b-grass" onclick="setBrush(500, this)" title="Проходимость: 500 (Газон)"></button>
+                <button class="brush-btn b-water" onclick="setBrush(9999999, this)" title="Проходимость: 9999999 (Вода)"></button>
+                <button class="brush-btn b-fence" onclick="setBrush(999999, this)" title="Проходимость: 999999 (Ограда)"></button>
+                <button class="brush-btn b-buidling" onclick="setBrush(1000, this)" title="Проходимость: 1000 (Здание)"></button>
+            </div>
+        </div>
+        <div style="margin-left: auto;">
+            <button onclick="exportJSON()">💾 Экспорт JSON</button>
+            <button class="danger" onclick="clearMap()">🗑 Очистить</button>
+        </div>
+    </div>
+
+    <div class="canvas-container" id="canvasContainer">
+        <canvas id="mapCanvas"></canvas>
+    </div>
+    
+    <p class="info">
+        🖌 <b>Кисть:</b> зажми ЛКМ и води | 
+        ⬜ <b>Прямоугольник:</b> нажми и тяни для выделения области | 
+        📏 <b>Линия:</b> кликни в начало, затем в конец |
+        🔍 <b>Zoom:</b> колёсико мыши или кнопки +/−
+    </p>
+
+<script>
+    const canvas = document.getElementById('mapCanvas');
+    const ctx = canvas.getContext('2d');
+    const imageLoader = document.getElementById('imageLoader');
+    const jsonLoader = document.getElementById('jsonLoader');
+    const gridSizeInput = document.getElementById('gridSize');
+    const canvasContainer = document.getElementById('canvasContainer');
+    const zoomLevelDisplay = document.getElementById('zoomLevel');
+
+    let img = new Image();
+    let isDrawing = false;
+    let currentWeight = 1;
+    let currentTool = 'brush';
+    
+    // Для прямоугольника и линии
+    let rectStart = null;
+    let rectEnd = null;
+    let lineStart = null;
+
+    // Зум
+    let currentZoom = 1;
+    const minZoom = 0.25;
+    const maxZoom = 4;
+
+    // Матрица карты: [y][x] = weight
+    let mapMatrix = []; 
+
+    // 1. Загрузка картинки
+    imageLoader.addEventListener('change', function(e){
+        const reader = new FileReader();
+        reader.onload = function(event){
+            img = new Image();
+            img.onload = function(){
+                initCanvas();
+            }
+            img.src = event.target.result;
+        }
+        reader.readAsDataURL(e.target.files[0]);
+    });
+
+    // 2. Импорт JSON разметки
+    jsonLoader.addEventListener('change', function(e){
+        const reader = new FileReader();
+        reader.onload = function(event){
+            try {
+                const imported = JSON.parse(event.target.result);
+
+                // Проверка: если это новый формат с конфигом
+                if(imported.matrix && imported.config) {
+                    mapMatrix = imported.matrix;
+                    gridSizeInput.value = imported.config.cellSize; // Восстанавливаем размер клетки
+                    draw();
+                    alert('✅ Разметка успешно загружена!');
+                } else if(Array.isArray(imported) && imported.length > 0) {
+                    mapMatrix = imported;
+                    // Подстраиваем размер клетки под матрицу
+                    if(img.src) {
+                        const cols = mapMatrix[0].length;
+                        const rows = mapMatrix.length;
+                        const suggestedSize = Math.floor(Math.min(img.width / cols, img.height / rows));
+                        gridSizeInput.value = Math.max(4, Math.min(64, suggestedSize));
+                    }
+                    draw();
+                    alert('✅ Разметка успешно загружена!');
+                } else {
+                    alert('❌ Неверный формат JSON!');
+                }
+            } catch(err) {
+                alert('❌ Ошибка чтения JSON: ' + err.message);
+            }
+        }
+        reader.readAsText(e.target.files[0]);
+    });
+
+    // Инициализация холста и матрицы
+    function initCanvas() {
+        const size = parseInt(gridSizeInput.value);
+        canvas.width = img.width;
+        canvas.height = img.height;
+        createEmptyMatrix();
+        applyZoom();
+        draw();
+    }
+
+    // Создание пустой матрицы
+    function createEmptyMatrix() {
+        const size = parseInt(gridSizeInput.value);
+        const cols = Math.ceil(canvas.width / size);
+        const rows = Math.ceil(canvas.height / size);
+        mapMatrix = [];
+        for(let y = 0; y < rows; y++) {
+            let row = [];
+            for(let x = 0; x < cols; x++) {
+                row.push(0);
+            }
+            mapMatrix.push(row);
+        }
+    }
+
+    // 3. Зум
+    function setZoom(delta) {
+        currentZoom = Math.max(minZoom, Math.min(maxZoom, currentZoom + delta));
+        applyZoom();
+    }
+
+    function resetZoom() {
+        currentZoom = 1;
+        applyZoom();
+    }
+
+    function applyZoom() {
+        canvas.style.transform = `scale(${currentZoom})`;
+        // canvas.style.transformOrigin = 'top left';
+        // canvasContainer.style.transform = `scale(${currentZoom})`;
+        // canvasContainer.style.transformOrigin = 'top left';
+        zoomLevelDisplay.textContent = Math.round(currentZoom * 100) + '%';
+    }
+
+    // Колёсико мыши для зума
+    canvasContainer.addEventListener('wheel', function(e) {
+        e.preventDefault();
+        const delta = e.deltaY > 0 ? -0.1 : 0.1;
+        setZoom(delta);
+    });
+
+    // 4. Основной цикл отрисовки
+    function draw() {
+        const size = parseInt(gridSizeInput.value);
+
+        // Очистка
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Рисуем карту
+        ctx.drawImage(img, 0, 0);
+
+        // Затемнение карты
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        // Рисуем раскрашенные клетки
+        for(let y = 0; y < mapMatrix.length; y++) {
+            for(let x = 0; x < mapMatrix[y].length; x++) {
+                const weight = mapMatrix[y][x];
+                if(weight != 0) {
+                    ctx.fillStyle = getWeightColor(weight);
+                    ctx.fillRect(x * size, y * size, size, size);
+                }
+            }
+        }
+
+        // Рисуем сетку
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let x = 0; x <= canvas.width; x += size) {
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, canvas.height);
+        }
+        for (let y = 0; y <= canvas.height; y += size) {
+            ctx.moveTo(0, y);
+            ctx.lineTo(canvas.width, y);
+        }
+        ctx.stroke();
+
+        // Рисуем прямоугольник выделения
+        if (currentTool === 'rect' && rectStart && rectEnd) {
+            const x1 = Math.min(rectStart.x, rectEnd.x);
+            const y1 = Math.min(rectStart.y, rectEnd.y);
+            const x2 = Math.max(rectStart.x, rectEnd.x);
+            const y2 = Math.max(rectStart.y, rectEnd.y);
+            
+            ctx.strokeStyle = '#00ff00';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 5]);
+            ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+            ctx.setLineDash([]);
+            
+            ctx.fillStyle = getWeightColor(currentWeight);
+            ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+        }
+
+        // Рисуем линию (предпросмотр)
+        if (currentTool === 'line' && lineStart && rectEnd) {
+            const startGrid = getGridPos(lineStart);
+            const endGrid = getGridPos(rectEnd);
+            const lineCells = getLineCells(startGrid, endGrid);
+            
+            ctx.strokeStyle = '#00ff00';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(lineStart.x, lineStart.y);
+            ctx.lineTo(rectEnd.x, rectEnd.y);
+            ctx.stroke();
+            
+            // Подсветка клеток
+            ctx.fillStyle = getWeightColor(currentWeight);
+            for(const cell of lineCells) {
+                ctx.fillRect(cell.x * size, cell.y * size, size, size);
+            }
+        }
+    }
+
+    // TODO Вспомогательная функция цвета
+    function getWeightColor(weight) {
+        if(weight === -1) return 'rgba(255, 0, 0, 1)'
+        if(weight === 1) return 'rgba(30, 185, 212, 0.5)';
+        if(weight === 100) return 'rgba(119, 40, 40, 0.3)';
+        if(weight === 500) return 'rgba(40, 156, 36, 0.3)';
+        if(weight === 9999999) return 'rgba(132, 0, 255, 0.7)';
+        if(weight === 999999) return 'rgba(53, 1, 1, 0.5)';        
+        if(weight === 1000) return 'rgba(66, 65, 0, 0.5)';
+
+        return 'rgba(0, 0, 0, 1)';
+    }
+
+    // 5. Позиция мыши
+    function getMousePos(evt) {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        return {
+            x: (evt.clientX - rect.left) * scaleX,
+            y: (evt.clientY - rect.top) * scaleY
+        };
+    }
+
+    function getGridPos(mousePos) {
+        const size = parseInt(gridSizeInput.value);
+        return {
+            col: Math.floor(mousePos.x / size),
+            row: Math.floor(mousePos.y / size)
+        };
+    }
+
+    // 6. Алгоритм Брезенхема для линии
+    function getLineCells(start, end) {
+        const cells = [];
+        let x0 = start.col, y0 = start.row;
+        let x1 = end.col, y1 = end.row;
+        
+        const dx = Math.abs(x1 - x0);
+        const dy = Math.abs(y1 - y0);
+        const sx = x0 < x1 ? 1 : -1;
+        const sy = y0 < y1 ? 1 : -1;
+        let err = (dx > dy ? dx : -dy) / 2;
+        
+        while(true) {
+            cells.push({x: x0, y: y0});
+            if(x0 === x1 && y0 === y1) break;
+            const e2 = err;
+            if(e2 > -dx) { err -= dy; x0 += sx; }
+            if(e2 < dy) { err += dx; y0 += sy; }
+        }
+        
+        return cells;
+    }
+
+    // 7. Рисование
+    function paint(e) {
+        if(!isDrawing) return;
+        const pos = getMousePos(e);
+        
+        if (currentTool === 'brush') {
+            const gridPos = getGridPos(pos);
+            if(gridPos.row >= 0 && gridPos.row < mapMatrix.length && 
+               gridPos.col >= 0 && gridPos.col < (mapMatrix[gridPos.row] || []).length) {
+                mapMatrix[gridPos.row][gridPos.col] = currentWeight;
+                draw();
+            }
+        } else if (currentTool === 'rect' || currentTool === 'line') {
+            rectEnd = pos;
+            draw();
+        }
+    }
+
+    function applyRect() {
+        if (!rectStart || !rectEnd) return;
+        
+        const size = parseInt(gridSizeInput.value);
+        const startGrid = getGridPos(rectStart);
+        const endGrid = getGridPos(rectEnd);
+        
+        const x1 = Math.min(startGrid.col, endGrid.col);
+        const y1 = Math.min(startGrid.row, endGrid.row);
+        const x2 = Math.max(startGrid.col, endGrid.col);
+        const y2 = Math.max(startGrid.row, endGrid.row);
+        
+        for(let y = y1; y <= y2; y++) {
+            for(let x = x1; x <= x2; x++) {
+                if(y >= 0 && y < mapMatrix.length && x >= 0 && x < (mapMatrix[y] || []).length) {
+                    mapMatrix[y][x] = currentWeight;
+                }
+            }
+        }
+        
+        rectStart = null;
+        rectEnd = null;
+        draw();
+    }
+
+    function applyLine() {
+        if (!lineStart || !rectEnd) return;
+        
+        const startGrid = getGridPos(lineStart);
+        const endGrid = getGridPos(rectEnd);
+        const lineCells = getLineCells(startGrid, endGrid);
+        
+        for(const cell of lineCells) {
+            if(cell.y >= 0 && cell.y < mapMatrix.length && 
+               cell.x >= 0 && cell.x < (mapMatrix[cell.y] || []).length) {
+                mapMatrix[cell.y][cell.x] = currentWeight;
+            }
+        }
+        
+        lineStart = null;
+        rectEnd = null;
+        draw();
+    }
+
+    canvas.addEventListener('mousedown', (e) => { 
+        isDrawing = true; 
+        const pos = getMousePos(e);
+        
+        if (currentTool === 'line') {
+            if (!lineStart) {
+                lineStart = pos;
+            } else {
+                rectEnd = pos;
+                applyLine();
+            }
+        } else {
+            rectStart = pos;
+            rectEnd = pos;
+            if (currentTool === 'brush') {
+                paint(e); 
+            }
+        }
+    });
+    
+    canvas.addEventListener('mousemove', paint);
+    
+    canvas.addEventListener('mouseup', () => { 
+        if (currentTool === 'rect' && rectStart && lineStart === null) {
+            applyRect();
+        }
+        if (currentTool === 'line' && lineStart && rectEnd) {
+            // Для линии уже обработали в mousedown (два клика)
+        }
+        if (currentTool !== 'line') {
+            isDrawing = false;
+        }
+    });
+    
+    canvas.addEventListener('mouseleave', () => { 
+        if (currentTool === 'rect' && rectStart && lineStart === null) {
+            applyRect();
+        }
+        isDrawing = false; 
+    });
+
+    // 8. Логика инструментов
+    window.setTool = function(tool) {
+        currentTool = tool;
+        lineStart = null;
+        rectStart = null;
+        rectEnd = null;
+        document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+        if(tool === 'brush') document.getElementById('btnBrush').classList.add('active');
+        if(tool === 'rect') document.getElementById('btnRect').classList.add('active');
+        if(tool === 'line') document.getElementById('btnLine').classList.add('active');
+        draw();
+    }
+
+    // 9. Логика кистей
+    window.setBrush = function(weight, btn) {
+        currentWeight = weight;
+        document.querySelectorAll('.brush-btn').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+    }
+
+    window.clearMap = function() {
+        if(confirm('Очистить всю разметку?')) {
+            createEmptyMatrix();
+            draw();
+        }
+    }
+
+    // Обновление при изменении размера клетки
+    gridSizeInput.addEventListener('change', () => {
+        if(img.src) {
+            // Сохраняем текущую разметку
+            const oldMatrix = JSON.parse(JSON.stringify(mapMatrix));
+            const oldSize = 8; // предполагаемый старый размер
+            const newSize = parseInt(gridSizeInput.value);
+            
+            // Пересоздаём матрицу с новым размером
+            const cols = Math.ceil(canvas.width / newSize);
+            const rows = Math.ceil(canvas.height / newSize);
+            mapMatrix = [];
+            for(let y = 0; y < rows; y++) {
+                let row = [];
+                for(let x = 0; x < cols; x++) {
+                    // Масштабируем старую разметку
+                    const oldX = Math.floor(x * newSize / oldSize);
+                    const oldY = Math.floor(y * newSize / oldSize);
+                    if(oldY < oldMatrix.length && oldX < (oldMatrix[oldY] || []).length) {
+                        row.push(oldMatrix[oldY][oldX]);
+                    } else {
+                        row.push(0);
+                    }
+                }
+                mapMatrix.push(row);
+            }
+            draw();
+        }
+    });
+
+    // 10. Экспорт
+    window.exportJSON = function() {
+        const size = parseInt(gridSizeInput.value);
+    
+    // Создаем объект с данными и настройками
+    const exportData = {
+        matrix: mapMatrix,      // Сама сетка весов
+        config: {               // Настройки для игры
+            cellSize: size,     // Размер клетки в пикселях
+            rows: mapMatrix.length,
+            cols: mapMatrix[0] ? mapMatrix[0].length : 0
+        }
+    };
+
+    const jsonStr = JSON.stringify(exportData, null, 2);
+    const blob = new Blob([jsonStr], {type: "application/json"});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = "map_matrix.json";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    }
+</script>
+
+</body>
+</html>
