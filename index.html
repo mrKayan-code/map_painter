@@ -18,7 +18,7 @@
         .controls { 
             background: #333; 
             padding: 15px; 
-            border-radius: 8px; 
+            border-radius: 4px; 
             margin-bottom: 15px; 
             display: flex; 
             gap: 15px; 
@@ -112,7 +112,7 @@
         </div>
         <div>
             <label>🔲 Клетка (px):</label><br>
-            <input type="number" id="gridSize" value="8" min="4" step="4">
+            <input type="number" id="gridSize" value="4" min="4" step="4">
         </div>
         <div class="zoom-controls">
             <label>🔍 Zoom:</label>
@@ -547,7 +547,7 @@
         if(img.src) {
             // Сохраняем текущую разметку
             const oldMatrix = JSON.parse(JSON.stringify(mapMatrix));
-            const oldSize = 8; // предполагаемый старый размер
+            const oldSize = 4; // предполагаемый старый размер
             const newSize = parseInt(gridSizeInput.value);
             
             // Пересоздаём матрицу с новым размером

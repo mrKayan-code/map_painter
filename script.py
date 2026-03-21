@@ -1,275 +1,368 @@
+import xml.etree.ElementTree as ET
 import json
-import numpy as np
-from PIL import Image
-import sys
-from collections import Counter
+import math
+from shapely.geometry import Point, LineString, Polygon, box
+from collections import defaultdict
 
-class CampusMapLabeler:
-    def __init__(self, cell_size=8):
-        self.cell_size = cell_size
-        self.weights = {
-            'water': 9999999,
-            'fence': 999999,
-            'building': 1000,
-            'grass': 500,
-            'road': 100,
-            'walk': 1,
-            'unmarked': -1
-        }
+
+
+unmarked_stats = defaultdict(int)
+# ================= КОНФИГУРАЦИЯ =================
+# Эти параметры должны строго совпадать с твоей картинкой и OSM файлом
+CONFIG = {
+    "osm_file": "map_res_2.osm",          # Путь к твоему .osm файлу
+    "output_json": "map_grid2.json", # Путь к выходному файлу
     
-    def load_image(self, image_path):
-        img = Image.open(image_path).convert('RGB')
-        return np.array(img)
+    # Размеры исходного изображения (в пикселях)
+    "image_width": 1882,
+    "image_height": 1346,
     
-    def get_cell_stats(self, image, row, col):
-        """Получаем детальную статистику по клетке"""
-        y1 = row * self.cell_size
-        y2 = min((row + 1) * self.cell_size, image.shape[0])
-        x1 = col * self.cell_size
-        x2 = min((col + 1) * self.cell_size, image.shape[1])
-        
-        cell = image[y1:y2, x1:x2]
-        pixels = cell.reshape(-1, 3)
-        
-        # Считаем гистограмму цветов
-        color_counts = Counter()
-        for pixel in pixels:
-            # Округляем цвета для группировки (шаг 30)
-            rounded = tuple((pixel // 30) * 30)
-            color_counts[rounded] += 1
-        
-        # Находим доминирующие цвета (топ 5)
-        top_colors = color_counts.most_common(5)
-        
-        # Средний цвет
-        avg_color = np.mean(pixels, axis=0)
-        
-        return {
-            'avg': avg_color,
-            'top_colors': top_colors,
-            'total_pixels': len(pixels),
-            'color_diversity': len(color_counts)
-        }
+    # Размер одной клетки сетки в пикселях (должен делить ширину/высоту без остатка или быть приближенным)
+    "cell_size_px": 6,
     
-    def is_water(self, stats):
-        """Вода - ярко-голубой/синий цвет"""
-        r, g, b = stats['avg']
-        
-        # Проверяем средний цвет
-        if b > 180 and g > 140 and r < 120:
-            return True
-        
-        # Проверяем топ цвета
-        for color, count in stats['top_colors']:
-            cr, cg, cb = color
-            if cb > 150 and cg > 120 and cr < 100:
-                if count > stats['total_pixels'] * 0.3:  # Хотя бы 30% пикселей
-                    return True
-        
-        return False
+    # Границы OSM (minlat, maxlat, minlon, maxlon). 
+    # ВАЖНО: Они должны точно совпадать с границами картинки!
+    "bounds": {
+        "minlat": 56.4662300,
+        "maxlat": 56.4716400,
+        "minlon": 84.9405100,
+        "maxlon": 84.9541900
+    },
+
+    # Карта весов (как в твоем запросе)
+    "weights": {
+        'water': 9999999,
+        'fence': 999999,
+        'building': 1000,
+        'grass': 500,
+        'road': 100,
+        'walk': 1,
+        'unmarked': -1  # В примере JSON было 0, но в тексте -1. Оставил -1.
+    }
+}
+# ==================================================
+
+def get_weight_from_tags(tags):
+    """
+    Определяет вес клетки на основе тегов OSM.
+    Возвращает вес согласно конфигу. Приоритет определяется величиной веса.
+    """
+    global unmarked_stats
+    defaut_weight = CONFIG['weights']['unmarked']
+    # landuse
+    if tags.get('landuse'):
+        defaut_weight = CONFIG['weights']['walk']
+
+    if tags.get('barrier'): # in ['fence', 'wall', 'hedge']:
+        defaut_weight = CONFIG['weights']['fence']
+    if tags.get('landuse') in ['construction']:
+        defaut_weight = CONFIG['weights']['fence']
     
-    def is_grass(self, stats):
-        """Газон - зеленый цвет (разных оттенков)"""
-        r, g, b = stats['avg']
-        
-        # Зеленый должен быть доминирующим
-        if g > r + 20 and g > b + 20:
-            # Разные оттенки зеленого
-            if 100 < g < 240:  # От темно-зеленого до светло-зеленого
-                return True
-        
-        # Проверяем топ цвета
-        green_pixels = 0
-        for color, count in stats['top_colors']:
-            cr, cg, cb = color
-            if cg > cr + 20 and cg > cb + 20:  # Зеленый преобладает
-                green_pixels += count
-        
-        if green_pixels > stats['total_pixels'] * 0.4:  # 40% зеленых пикселей
-            return True
-        
-        return False
+
+
+    if tags.get('building') or tags.get('building:part'):
+        defaut_weight = CONFIG['weights']['building']
+
+    if tags.get('landuse') in ['grass', 'meadow', 'park', 'forest', 'cemetery', 'residential', 'flowerbed', 'commercial', 'village_green']:
+        defaut_weight = CONFIG['weights']['grass']
+    if tags.get('natural') in ['grassland', 'wood', 'scrub', 'earth_bank']:
+        defaut_weight = CONFIG['weights']['grass']
+    if tags.get('leisure') in ['park']:
+        defaut_weight = CONFIG['weights']['grass']
+
+
+    highway = tags.get('highway')
+    if highway:
+        if highway in ['footway', 'path', 'pedestrian', 'steps', 'service']:
+            defaut_weight =CONFIG['weights']['walk']
+        if highway in ['secondary']:
+            defaut_weight =CONFIG['weights']['road']
+        if highway in ['tertiary', 'unclassified', 'residential', 'service']:
+            defaut_weight =CONFIG['weights']['walk']
+
+    if tags.get('amenity') in ['bench', 'parking']:
+        defaut_weight = CONFIG['weights']['walk']
+    # if tags.get('acces') in ['motor_vehicle=private']:
+    #     defaut_weight = CONFIG['weights']['walk']
+    if tags.get('barrier') in ['gate']:
+        defaut_weight = CONFIG['weights']['walk']
+    if tags.get('surface') in ['asphalt', 'paving_stones']:
+        defaut_weight = CONFIG['weights']['walk']
+    if tags.get('footway') == 'sidewalk':
+        defaut_weight = CONFIG['weights']['walk']
+    if tags.get('leisure') in ['pitch', 'fitness_station']:
+        defaut_weight = CONFIG['weights']['walk']
     
-    def is_building(self, stats):
-        """Здания - серые/белые/светло-коричневые"""
-        r, g, b = stats['avg']
-        
-        # Серый цвет (все компоненты близки)
-        if abs(r - g) < 25 and abs(g - b) < 25:
-            if 160 < r < 240:  # Светло-серый (здания)
-                return True
-        
-        # Проверяем топ цвета
-        for color, count in stats['top_colors']:
-            cr, cg, cb = color
-            if abs(cr - cg) < 30 and abs(cg - cb) < 30:
-                if 150 < cr < 240:  # Светло-серый
-                    if count > stats['total_pixels'] * 0.3:
-                        return True
-        
-        return False
+    if highway:
+        if highway in ['motorway', 'trunk', 'primary']:
+            defaut_weight =CONFIG['weights']['road']
     
-    def is_road(self, stats):
-        """Дороги - белые/светло-серые/оранжевые/желтые"""
-        r, g, b = stats['avg']
+    
+    if tags.get('natural') == 'water' or tags.get('waterway') or tags.get('landuse') in ['basin', 'reservoir']:
+        defaut_weight = CONFIG['weights']['water']
+    if tags.get('leisure') == 'swimming_pool':
+        defaut_weight = CONFIG['weights']['water']
+
+    if defaut_weight == -1:
+        if tags:
+            tag_signature = "; ".join([f"{k}={v}" for k, v in sorted(tags.items())])
+            unmarked_stats[tag_signature] += 1
+        else:
+            unmarked_stats["NOTAG"] += 1
+
+
+    return defaut_weight
+    
+
+    # max_weight = CONFIG['weights']['unmarked']
+    
+    # Проверка на воду
+    # if tags.get('natural') == 'water' or tags.get('waterway') or tags.get('landuse') in ['basin', 'reservoir']:
+    #     return CONFIG['weights']['water']
+    # if tags.get('leisure') == 'swimming_pool':
+    #     return CONFIG['weights']['water']
+
+    # # Проверка на заборы
+    # if tags.get('barrier') in ['fence', 'wall', 'hedge']:
+    #     return max(max_weight, CONFIG['weights']['fence'])
+
+    # # Проверка на здания
+    # if tags.get('building') or tags.get('building:part'):
+    #     return max(max_weight, CONFIG['weights']['building'])
+
+    # # Проверка на траву/землю
+    # if tags.get('landuse') in ['grass', 'meadow', 'park', 'forest', 'cemetery']:
+    #     return max(max_weight, CONFIG['weights']['grass'])
+    # if tags.get('natural') in ['grassland', 'wood']:
+    #     return max(max_weight, CONFIG['weights']['grass'])
+
+    # # Проверка на дороги
+    # highway = tags.get('highway')
+    # if highway:
+    #     if highway in ['motorway', 'trunk', 'primary', 'secondary', 'tertiary', 'unclassified', 'residential', 'service']:
+    #         return max(max_weight, CONFIG['weights']['road'])
+    #     if highway in ['footway', 'path', 'pedestrian', 'steps']:
+    #         return max(max_weight, CONFIG['weights']['walk'])
+
+    # # Проверка на тротуары (отдельно от дорог)
+    # if tags.get('footway') == 'sidewalk':
+    #     return max(max_weight, CONFIG['weights']['walk'])
+
+    # return max_weight
+
+def parse_osm(filepath):
+    """Парсит OSM файл и возвращает список геометрий с тегами."""
+    tree = ET.parse(filepath)
+    root = tree.getroot()
+    
+    nodes = {}
+    ways = []
+    
+    # 1. Считываем узлы
+    for node in root.iter('node'):
+        node_id = node.get('id')
+        lat = float(node.get('lat'))
+        lon = float(node.get('lon'))
+        tags = {tag.get('k'): tag.get('v') for tag in node.iter('tag')}
+        nodes[node_id] = {'lat': lat, 'lon': lon, 'tags': tags}
+
+    # 2. Считываем пути (ways) и строим геометрию
+    for way in root.iter('way'):
+        way_tags = {tag.get('k'): tag.get('v') for tag in way.iter('tag')}
+        refs = [ref.get('ref') for ref in way.iter('nd')]
         
-        # Оранжевая/желтая дорога (проспект Ленина)
-        if r > 200 and g > 150 and b < 100:
-            return True
+        coords = []
+        for ref in refs:
+            if ref in nodes:
+                coords.append((nodes[ref]['lon'], nodes[ref]['lat']))
         
-        # Белая/очень светло-серая дорога
-        if abs(r - g) < 20 and abs(g - b) < 20:
-            if r > 230:  # Почти белый
-                return True
-        
-        # Проверяем топ цвета
-        for color, count in stats['top_colors']:
-            cr, cg, cb = color
+        if len(coords) < 2:
+            continue
             
-            # Оранжевый/желтый
-            if cr > 180 and cg > 140 and cb < 100:
-                if count > stats['total_pixels'] * 0.2:
-                    return True
+        # Определяем тип геометрии (полигон или линия)
+        is_area = way_tags.get('area') == 'yes' or \
+                  way_tags.get('building') or \
+                  way_tags.get('landuse') or \
+                  (coords[0] == coords[-1] and len(coords) > 2)
+        
+        if is_area:
+            geom = Polygon(coords)
+        else:
+            geom = LineString(coords)
             
-            # Белый
-            if cr > 240 and cg > 240 and cb > 240:
-                if count > stats['total_pixels'] * 0.25:
-                    return True
+        ways.append({'geometry': geom, 'tags': way_tags})
         
-        return False
+    return ways
+
+def lat_lon_to_grid(lat, lon, bounds, rows, cols):
+    """Преобразует координаты в индексы сетки (row, col)."""
+    # Нормализация (0.0 ... 1.0)
+    x_norm = (lon - bounds['minlon']) / (bounds['maxlon'] - bounds['minlon'])
+    y_norm = (bounds['maxlat'] - lat) / (bounds['maxlat'] - bounds['minlat']) # Инвертируем Y, т.к. на карте верх - это макс широта
     
-    def is_walk(self, stats):
-        """Тропинки - тонкие белые/светлые линии на зеленом фоне"""
-        r, g, b = stats['avg']
-        
-        # Очень светлый цвет
-        if r > 240 and g > 240 and b > 240:
-            # Проверяем, есть ли зеленый в соседях (контекст парка)
-            for color, count in stats['top_colors']:
-                cr, cg, cb = color
-                if cg > cr and cg > cb:  # Зеленый присутствует
-                    return True
-        
-        return False
+    col = int(x_norm * cols)
+    row = int(y_norm * rows)
     
-    def classify_cell(self, stats):
-        """Классификация с приоритетами"""
-        # Приоритет 1: Вода (самый однозначный цвет)
-        if self.is_water(stats):
-            return self.weights['water']
-        
-        # Приоритет 2: Газон (зеленый)
-        if self.is_grass(stats):
-            return self.weights['grass']
-        
-        # Приоритет 3: Здания (серые)
-        if self.is_building(stats):
-            return self.weights['building']
-        
-        # Приоритет 4: Дороги (белые/оранжевые)
-        if self.is_road(stats):
-            return self.weights['road']
-        
-        # Приоритет 5: Тропинки
-        if self.is_walk(stats):
-            return self.weights['walk']
-        
-        return self.weights['unmarked']
+    # Ограничиваем границами массива
+    col = max(0, min(cols - 1, col))
+    row = max(0, min(rows - 1, row))
     
-    def create_matrix(self, image):
-        rows = (image.shape[0] + self.cell_size - 1) // self.cell_size
-        cols = (image.shape[1] + self.cell_size - 1) // self.cell_size
+    return row, col
+
+def get_cell_bounds(row, col, bounds, rows, cols):
+    """Возвращает Shapely box для конкретной клетки сетки в координатах Lat/Lon."""
+    lon_step = (bounds['maxlon'] - bounds['minlon']) / cols
+    lat_step = (bounds['maxlat'] - bounds['minlat']) / rows
+    
+    min_lon = bounds['minlon'] + col * lon_step
+    max_lon = min_lon + lon_step
+    
+    # Y инвертирован (row 0 - это верх карты, maxlat)
+    max_lat = bounds['maxlat'] - row * lat_step
+    min_lat = max_lat - lat_step
+    
+    return box(min_lon, min_lat, max_lon, max_lat)
+
+def fill_gaps(matrix, iterations=1):
+    """
+    Заполняет дыры (-1), расширяя соседние размеченные области.
+    iterations: сколько раз повторить процесс (1-2 обычно достаточно)
+    """
+    rows = len(matrix)
+    cols = len(matrix[0])
+    
+    for _ in range(iterations):
+        changes = 0
+        # Создаем копию, чтобы не использовать свежие данные в том же проходе
+        new_matrix = [row[:] for row in matrix]
         
-        matrix = []
-        stats_counter = Counter()
+        for r in range(rows):
+            for c in range(cols):
+                if matrix[r][c] == -1:
+                    # Ищем соседей (верх, низ, лево, право)
+                    neighbors = []
+                    if r > 0: neighbors.append(matrix[r-1][c])
+                    if r < rows-1: neighbors.append(matrix[r+1][c])
+                    if c > 0: neighbors.append(matrix[r][c-1])
+                    if c < cols-1: neighbors.append(matrix[r][c+1])
+                    
+                    # Если есть размеченные соседи, берем наименьший вес (проходимый)
+                    # Приоритет отдаем пешеходным путям (1) и дорогам (100)
+                    marked_neighbors = [n for n in neighbors if n != -1]
+                    if marked_neighbors:
+                        # Берем минимальный вес (самый проходимый путь)
+                        new_matrix[r][c] = min(marked_neighbors)
+                        changes += 1
         
-        print(f"📊 Разметка карты: {rows}x{cols} клеток...")
-        print(f"📐 Размер изображения: {image.shape[1]}x{image.shape[0]}px")
-        print(f"📏 Размер клетки: {self.cell_size}px\n")
-        
-        for row in range(rows):
-            matrix_row = []
-            for col in range(cols):
-                cell_stats = self.get_cell_stats(image, row, col)
-                weight = self.classify_cell(cell_stats)
-                matrix_row.append(weight)
-                stats_counter[weight] += 1
-            matrix.append(matrix_row)
+        matrix[:] = new_matrix
+        print(f"  Заполнено клеток за проход: {changes}")
+        if changes == 0:
+            break
             
-            if (row + 1) % 20 == 0:
-                progress = (row + 1) / rows * 100
-                print(f"  Прогресс: {progress:.1f}% ({row + 1}/{rows} строк)")
-        
-        return matrix, stats_counter
-    
-    def save_json(self, matrix, image_path, output_path, stats):
-        data = {
-            "matrix": matrix,
-            "config": {
-                "cellSize": self.cell_size,
-                "rows": len(matrix),
-                "cols": len(matrix[0]) if matrix else 0,
-                "sourceImage": image_path,
-                "statistics": {str(k): v for k, v in stats.items()}
-            }
-        }
-        
-        with open(output_path, 'w', encoding='utf-8') as f:
-            json.dump(data, f, indent=1, ensure_ascii=False)
-        
-        print(f"\n✅ Разметка сохранена в: {output_path}")
-        
-        # Красивая статистика
-        weight_names = {
-            9999999: '💧 ВОДА',
-            999999: '🚧 ОГРАДА',
-            1000: '🏢 ЗДАНИЯ',
-            500: '🌳 ГАЗОН',
-            100: '🛣️ ДОРОГИ',
-            1: '🚶 ТРОПИНКИ',
-            -1: '⬜ НЕ РАЗМЕЧЕНО'
-        }
-        
-        total_cells = sum(stats.values())
-        print("\n📈 СТАТИСТИКА РАЗМЕТКИ:")
-        print("=" * 60)
-        
-        for weight in [9999999, 999999, 1000, 500, 100, 1, 0]:
-            count = stats.get(weight, 0)
-            if count > 0:
-                name = weight_names.get(weight, f'Вес {weight}')
-                percentage = (count / total_cells) * 100
-                bar = '█' * int(percentage / 2) + '░' * (50 - int(percentage / 2))
-                print(f"{name:15} ({weight:7}): {count:5} клеток ({percentage:5.1f}%)")
-                print(f"                 {bar}")
-        
-        print("=" * 60)
-    
-    def process(self, image_path, output_path):
-        print("=" * 60)
-        print("🗺️  АВТОМАТИЧЕСКАЯ РАЗМЕТКА КАРТЫ КАМПУСА v2.0")
-        print("=" * 60)
-        print(f"📁 Изображение: {image_path}\n")
-        
-        image = self.load_image(image_path)
-        matrix, stats = self.create_matrix(image)
-        self.save_json(matrix, image_path, output_path, stats)
-        
-        print("\n✅ ГОТОВО!")
-        print("=" * 60)
+    return matrix
+
+def finalize_unmarked(matrix):
+    """Заменяет оставшиеся -1 на проходимость (grass)"""
+    for r in range(len(matrix)):
+        for c in range(len(matrix[0])):
+            if matrix[r][c] == -1:
+                matrix[r][c] = 500  # Считаем неизвестное место травой/землей
+    return matrix
 
 def main():
-    if len(sys.argv) < 3:
-        print("Использование: python map_labeler_v2.py <карта.png> <выход.json> [размер_клетки]")
-        print("Пример: python map_labeler_v2.py campus_map.png map_matrix.json 8")
-        sys.exit(1)
+    print("Загрузка конфигурации...")
+    bounds = CONFIG['bounds']
+    img_w = CONFIG['image_width']
+    img_h = CONFIG['image_height']
+    cell_size = CONFIG['cell_size_px']
     
-    image_path = sys.argv[1]
-    output_path = sys.argv[2]
-    cell_size = int(sys.argv[3]) if len(sys.argv) > 3 else 8
+    # Вычисляем размеры матрицы
+    cols = int(img_w / cell_size)
+    rows = int(img_h / cell_size)
     
-    labeler = CampusMapLabeler(cell_size=cell_size)
-    labeler.process(image_path, output_path)
+    print(f"Размер сетки: {cols}x{rows} клеток")
+    
+    # Инициализация матрицы (вес unmarked)
+    default_weight = CONFIG['weights']['unmarked']
+    matrix = [[default_weight for _ in range(cols)] for _ in range(rows)]
+    
+    print("Парсинг OSM файла...")
+    features = parse_osm(CONFIG['osm_file'])
+    print(f"Найдено объектов: {len(features)}")
+    
+    print("Растеризация (нанесение на сетку)...")
+    
+    # Для оптимизации: проходим по объектам, а не по клеткам
+    for feat in features:
+        geom = feat['geometry']
+        weight = get_weight_from_tags(feat['tags'])
+        
+        if weight == default_weight:
+            continue
+            
+        # Получаем ограничивающий прямоугольник объекта (bounding box)
+        min_x, min_y, max_x, max_y = geom.bounds
+        
+        # Находим диапазон клеток, которые пересекает этот bbox
+        start_row, start_col = lat_lon_to_grid(max_y, min_x, bounds, rows, cols) # min_x -> left col
+        end_row, end_col = lat_lon_to_grid(min_y, max_x, bounds, rows, cols)     # max_x -> right col
+        
+        # Проходим по всем клеткам в диапазоне bbox
+        for r in range(start_row, end_row + 1):
+            for c in range(start_col, end_col + 1):
+                # Точная проверка пересечения
+                cell_poly = get_cell_bounds(r, c, bounds, rows, cols)
+                if geom.intersects(cell_poly):
+                    # Обновляем вес, если новый вес больше текущего (приоритет препятствий)
+                    if weight > matrix[r][c]:
+                        matrix[r][c] = weight
+
+    print("Заполнение промежутков...")
+    matrix = fill_gaps(matrix, iterations=1)  # 2 прохода захватят большинство щелей
+
+    matrix = finalize_unmarked(matrix)
+    
+    # Сбор статистики
+    stats = defaultdict(int)
+    for r in range(rows):
+        for c in range(cols):
+            stats[matrix[r][c]] += 1
+            
+    # Формирование результата
+    result = {
+        "matrix": matrix,
+        "config": {
+            "cellSize": cell_size,
+            "rows": rows,
+            "cols": cols,
+            "imageWidth": img_w,
+            "imageHeight": img_h,
+            "osmBounds": bounds,
+            "statistics": {str(k): v for k, v in stats.items()}
+        }
+    }
+    
+    print(f"Сохранение в {CONFIG['output_json']}...")
+    with open(CONFIG['output_json'], 'w', encoding='utf-8') as f:
+        json.dump(result, f, ensure_ascii=False, indent=2)
+        
+    print("Готово!")
+
+    if unmarked_stats:
+        print("\n" + "="*50)
+        print(f"⚠️ ВНИМАНИЕ: Найдено объектов без веса: {sum(unmarked_stats.values())}")
+        print("Топ-20 комбинаций тегов, которые остались как unmarked (-1):")
+        print("="*50)
+        
+        # Сортируем по частоте встречаемости
+        sorted_stats = sorted(unmarked_stats.items(), key=lambda x: x[1], reverse=True)
+        
+        for i, (tags_str, count) in enumerate(sorted_stats[:20]):
+            print(f"{i+1:2}. [{count:4} шт] | {tags_str}")
+            
+        print("\n💡 Совет: Добавьте обработку этих тегов в функцию get_weight_from_tags")
+    else:
+        print("\n✅ Все объекты успешно размечены!")
 
 if __name__ == "__main__":
     main()
