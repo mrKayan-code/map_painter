@@ -58,7 +58,7 @@
         button.secondary { background: #FF9800; }
         button.secondary:hover { background: #F57C00; }
         
-        .palette { display: flex; gap: 5px; margin-left: 10px; }
+        .palette { display: flex; gap: 5px; margin-left: 10px; flex-wrap: wrap; }
         .brush-btn { 
             width: 40px; 
             height: 40px; 
@@ -80,17 +80,36 @@
         .zoom-btn { width: 40px; height: 40px; padding: 0; font-size: 18px; }
         .zoom-level { min-width: 60px; text-align: center; }
         
-        /* TODO Цвета кистей */ 
-        .b-walk { background-color: rgba(30, 185, 212, 0.5); }
-        .b-road { background-color: rgba(119, 40, 40, 0.3); }
-        .b-grass { background-color: rgba(40, 156, 36, 0.3); }
-        .b-water { background-color: rgba(132, 0, 255, 0.7); }
-        .b-fence { background-color: rgba(53, 1, 1, 0.5); }
-        .b-buidling { background-color: rgba(66, 65, 0, 0.5); }
+        /* ЦВЕТА КИСТЕЙ - синхронизированы с WEIGHT_COLORS в JS */
+        .b-walk { background-color: rgba(30, 185, 212, 0.8); }
+        .b-road-service { background-color: rgba(150, 100, 40, 0.6); }
+        .b-road-residential { background-color: rgba(180, 120, 50, 0.6); }
+        .b-road-secondary { background-color: rgba(119, 40, 40, 0.6); }
+        .b-road-primary { background-color: rgba(165, 50, 50, 0.7); }
+        .b-road-motorway { background-color: rgba(200, 60, 60, 0.8); }
+        .b-grass { background-color: rgba(40, 156, 36, 0.5); }
+        .b-building { background-color: rgba(139, 119, 101, 0.7); }
+        .b-fence { background-color: rgba(101, 67, 33, 0.7); }
+        .b-water { background-color: rgba(0, 105, 148, 0.7); }
+        .b-unmarked { background-color: rgba(255, 0, 0, 0.9); }
         
         .info { color: #aaa; font-size: 12px; margin-top: 10px; text-align: center; }
         .file-input-wrapper { position: relative; overflow: hidden; display: inline-block; }
         .file-input-wrapper input[type=file] { font-size: 100px; position: absolute; left: 0; top: 0; opacity: 0; cursor: pointer; }
+        
+        .legend { 
+            background: #333; 
+            padding: 10px; 
+            border-radius: 4px; 
+            margin-top: 10px; 
+            font-size: 11px;
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        .legend-item { display: flex; align-items: center; gap: 5px; }
+        .legend-color { width: 16px; height: 16px; border-radius: 2px; border: 1px solid #555; }
     </style>
 </head>
 <body>
@@ -112,7 +131,7 @@
         </div>
         <div>
             <label>🔲 Клетка (px):</label><br>
-            <input type="number" id="gridSize" value="4" min="4" step="4">
+            <input type="number" id="gridSize" value="6" min="4" step="2">
         </div>
         <div class="zoom-controls">
             <label>🔍 Zoom:</label>
@@ -128,14 +147,18 @@
             <button class="tool-btn" id="btnLine" onclick="setTool('line')">📏 Линия</button>
         </div>
         <div>
-            <label>🎨 Кисть (Вес):</label><br> <!-- TODO КИСТИ-->
+            <label>🎨 Кисть (Вес):</label><br>
             <div class="palette">
-                <button class="brush-btn b-walk active" onclick="setBrush(1, this)" title="Проходимость: 1 (Дорожка)"></button>
-                <button class="brush-btn b-road" onclick="setBrush(100, this)" title="Проходимость: 100 (Проезжая часть)"></button>
-                <button class="brush-btn b-grass" onclick="setBrush(500, this)" title="Проходимость: 500 (Газон)"></button>
+                <button class="brush-btn b-walk active" onclick="setBrush(1, this)" title="Проходимость: 1 (Тротуар/Дорожка)"></button>
+                <button class="brush-btn b-road-service" onclick="setBrush(100, this)" title="Проходимость: 100 (Service)"></button>
+                <button class="brush-btn b-road-residential" onclick="setBrush(200, this)" title="Проходимость: 200 (Residential)"></button>
+                <button class="brush-btn b-road-secondary" onclick="setBrush(1000, this)" title="Проходимость: 1000 (Secondary)"></button>
+                <button class="brush-btn b-road-primary" onclick="setBrush(2000, this)" title="Проходимость: 2000 (Primary)"></button>
+                <button class="brush-btn b-grass" onclick="setBrush(500, this)" title="Проходимость: 500 (Газон/Парк)"></button>
+                <button class="brush-btn b-building" onclick="setBrush(1000, this)" title="Проходимость: 1000 (Здание)"></button>
+                <button class="brush-btn b-fence" onclick="setBrush(999999, this)" title="Проходимость: 999999 (Забор)"></button>
                 <button class="brush-btn b-water" onclick="setBrush(9999999, this)" title="Проходимость: 9999999 (Вода)"></button>
-                <button class="brush-btn b-fence" onclick="setBrush(999999, this)" title="Проходимость: 999999 (Ограда)"></button>
-                <button class="brush-btn b-buidling" onclick="setBrush(1000, this)" title="Проходимость: 1000 (Здание)"></button>
+                <button class="brush-btn b-unmarked" onclick="setBrush(-1, this)" title="Проходимость: -1 (Не размечено)"></button>
             </div>
         </div>
         <div style="margin-left: auto;">
@@ -148,6 +171,19 @@
         <canvas id="mapCanvas"></canvas>
     </div>
     
+    <div class="legend">
+        <div class="legend-item"><div class="legend-color" style="background: rgba(30, 185, 212, 0.8)"></div> Walk (1)</div>
+        <div class="legend-item"><div class="legend-color" style="background: rgba(150, 100, 40, 0.6)"></div> Service (100)</div>
+        <div class="legend-item"><div class="legend-color" style="background: rgba(180, 120, 50, 0.6)"></div> Residential (200)</div>
+        <div class="legend-item"><div class="legend-color" style="background: rgba(40, 156, 36, 0.5)"></div> Grass (500)</div>
+        <div class="legend-item"><div class="legend-color" style="background: rgba(119, 40, 40, 0.6)"></div> Secondary (1000)</div>
+        <div class="legend-item"><div class="legend-color" style="background: rgba(139, 119, 101, 0.7)"></div> Building (1000)</div>
+        <div class="legend-item"><div class="legend-color" style="background: rgba(165, 50, 50, 0.7)"></div> Primary (2000)</div>
+        <div class="legend-item"><div class="legend-color" style="background: rgba(101, 67, 33, 0.7)"></div> Fence (999999)</div>
+        <div class="legend-item"><div class="legend-color" style="background: rgba(0, 105, 148, 0.7)"></div> Water (9999999)</div>
+        <div class="legend-item"><div class="legend-color" style="background: rgba(255, 0, 0, 0.9)"></div> Unmarked (-1)</div>
+    </div>
+    
     <p class="info">
         🖌 <b>Кисть:</b> зажми ЛКМ и води | 
         ⬜ <b>Прямоугольник:</b> нажми и тяни для выделения области | 
@@ -156,6 +192,26 @@
     </p>
 
 <script>
+    // ============================================
+    // ЦЕНТРАЛИЗОВАННАЯ СИСТЕМА ЦВЕТОВ
+    // ============================================
+    const WEIGHT_COLORS = {
+        '-1':        'rgba(255, 0, 0, 0.9)',       // Unmarked - красный
+        '1':         'rgba(30, 185, 212, 0.8)',    // Walk - голубой
+        '100':       'rgba(150, 100, 40, 0.6)',    // Road Service - коричневый
+        '200':       'rgba(180, 120, 50, 0.6)',    // Road Residential - светло-коричневый
+        '500':       'rgba(40, 156, 36, 0.5)',     // Grass - зелёный
+        '1000':      'rgba(119, 40, 40, 0.6)',     // Road Secondary / Building - тёмно-красный / коричневый
+        '2000':      'rgba(165, 50, 50, 0.7)',     // Road Primary - красный
+        '5000':      'rgba(200, 60, 60, 0.8)',     // Road Motorway - ярко-красный
+        '999999':    'rgba(101, 67, 33, 0.7)',     // Fence - тёмно-коричневый
+        '9999999':   'rgba(0, 105, 148, 0.7)',     // Water - синий
+    };
+    
+    // Для зданий используем отдельный цвет (хотя вес тот же 1000)
+    const BUILDING_WEIGHT = 1000;
+    const BUILDING_COLOR = 'rgba(139, 119, 101, 0.7)'; // Серо-коричневый
+
     const canvas = document.getElementById('mapCanvas');
     const ctx = canvas.getContext('2d');
     const imageLoader = document.getElementById('imageLoader');
@@ -248,7 +304,7 @@
         for(let y = 0; y < rows; y++) {
             let row = [];
             for(let x = 0; x < cols; x++) {
-                row.push(0);
+                row.push(-1); // По умолчанию unmarked
             }
             mapMatrix.push(row);
         }
@@ -267,9 +323,6 @@
 
     function applyZoom() {
         canvas.style.transform = `scale(${currentZoom})`;
-        // canvas.style.transformOrigin = 'top left';
-        // canvasContainer.style.transform = `scale(${currentZoom})`;
-        // canvasContainer.style.transformOrigin = 'top left';
         zoomLevelDisplay.textContent = Math.round(currentZoom * 100) + '%';
     }
 
@@ -280,6 +333,20 @@
         setZoom(delta);
     });
 
+    // ============================================
+    // ФУНКЦИЯ ПОЛУЧЕНИЯ ЦВЕТА (использует WEIGHT_COLORS)
+    // ============================================
+    function getWeightColor(weight) {
+        // Для зданий (weight=1000) можем использовать отдельный цвет
+        // Если нужно различать здания и дороги secondary (оба 1000), 
+        // нужна дополнительная логика. Пока используем общий цвет.
+        if (weight === BUILDING_WEIGHT) {
+            return BUILDING_COLOR;
+        }
+        
+        return WEIGHT_COLORS[weight.toString()] || 'rgba(128, 128, 128, 0.5)';
+    }
+
     // 4. Основной цикл отрисовки
     function draw() {
         const size = parseInt(gridSizeInput.value);
@@ -288,7 +355,12 @@
         ctx.clearRect(0, 0, canvas.width, canvas.height);
 
         // Рисуем карту
-        ctx.drawImage(img, 0, 0);
+        if(img.src) {
+            ctx.drawImage(img, 0, 0);
+        } else {
+            ctx.fillStyle = '#1a1a1a';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
 
         // Затемнение карты
         ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
@@ -298,7 +370,7 @@
         for(let y = 0; y < mapMatrix.length; y++) {
             for(let x = 0; x < mapMatrix[y].length; x++) {
                 const weight = mapMatrix[y][x];
-                if(weight != 0) {
+                if(weight !== 0 && weight !== undefined) {
                     ctx.fillStyle = getWeightColor(weight);
                     ctx.fillRect(x * size, y * size, size, size);
                 }
@@ -306,7 +378,7 @@
         }
 
         // Рисуем сетку
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
         ctx.lineWidth = 1;
         ctx.beginPath();
         for (let x = 0; x <= canvas.width; x += size) {
@@ -333,7 +405,9 @@
             ctx.setLineDash([]);
             
             ctx.fillStyle = getWeightColor(currentWeight);
+            ctx.globalAlpha = 0.5;
             ctx.fillRect(x1, y1, x2 - x1, y2 - y1);
+            ctx.globalAlpha = 1.0;
         }
 
         // Рисуем линию (предпросмотр)
@@ -351,23 +425,12 @@
             
             // Подсветка клеток
             ctx.fillStyle = getWeightColor(currentWeight);
+            ctx.globalAlpha = 0.5;
             for(const cell of lineCells) {
                 ctx.fillRect(cell.x * size, cell.y * size, size, size);
             }
+            ctx.globalAlpha = 1.0;
         }
-    }
-
-    // TODO Вспомогательная функция цвета
-    function getWeightColor(weight) {
-        if(weight === -1) return 'rgba(255, 0, 0, 1)'
-        if(weight === 1) return 'rgba(30, 185, 212, 0.5)';
-        if(weight === 100) return 'rgba(119, 40, 40, 0.3)';
-        if(weight === 500) return 'rgba(40, 156, 36, 0.3)';
-        if(weight === 9999999) return 'rgba(132, 0, 255, 0.7)';
-        if(weight === 999999) return 'rgba(53, 1, 1, 0.5)';        
-        if(weight === 1000) return 'rgba(66, 65, 0, 0.5)';
-
-        return 'rgba(0, 0, 0, 1)';
     }
 
     // 5. Позиция мыши
@@ -542,60 +605,36 @@
         }
     }
 
-    // Обновление при изменении размера клетки
-    gridSizeInput.addEventListener('change', () => {
-        if(img.src) {
-            // Сохраняем текущую разметку
-            const oldMatrix = JSON.parse(JSON.stringify(mapMatrix));
-            const oldSize = 4; // предполагаемый старый размер
-            const newSize = parseInt(gridSizeInput.value);
-            
-            // Пересоздаём матрицу с новым размером
-            const cols = Math.ceil(canvas.width / newSize);
-            const rows = Math.ceil(canvas.height / newSize);
-            mapMatrix = [];
-            for(let y = 0; y < rows; y++) {
-                let row = [];
-                for(let x = 0; x < cols; x++) {
-                    // Масштабируем старую разметку
-                    const oldX = Math.floor(x * newSize / oldSize);
-                    const oldY = Math.floor(y * newSize / oldSize);
-                    if(oldY < oldMatrix.length && oldX < (oldMatrix[oldY] || []).length) {
-                        row.push(oldMatrix[oldY][oldX]);
-                    } else {
-                        row.push(0);
-                    }
-                }
-                mapMatrix.push(row);
-            }
-            draw();
-        }
-    });
-
     // 10. Экспорт
     window.exportJSON = function() {
         const size = parseInt(gridSizeInput.value);
     
-    // Создаем объект с данными и настройками
-    const exportData = {
-        matrix: mapMatrix,      // Сама сетка весов
-        config: {               // Настройки для игры
-            cellSize: size,     // Размер клетки в пикселях
-            rows: mapMatrix.length,
-            cols: mapMatrix[0] ? mapMatrix[0].length : 0
-        }
-    };
+        // Создаем объект с данными и настройками
+        const exportData = {
+            matrix: mapMatrix,      // Сама сетка весов
+            config: {               // Настройки для игры
+                cellSize: size,     // Размер клетки в пикселях
+                rows: mapMatrix.length,
+                cols: mapMatrix[0] ? mapMatrix[0].length : 0
+            }
+        };
 
-    const jsonStr = JSON.stringify(exportData, null, 2);
-    const blob = new Blob([jsonStr], {type: "application/json"});
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = "map_matrix.json";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
+        const jsonStr = JSON.stringify(exportData, null, 2);
+        const blob = new Blob([jsonStr], {type: "application/json"});
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = "map_matrix.json";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
     }
+    
+    // Инициализация при загрузке
+    window.onload = function() {
+        createEmptyMatrix();
+        draw();
+    };
 </script>
 
 </body>
