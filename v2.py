@@ -9,18 +9,24 @@ from collections import defaultdict
 unmarked_stats = defaultdict(int)
 # ================= КОНФИГУРАЦИЯ =================
 # Эти параметры должны строго совпадать с твоей картинкой и OSM файлом
+OSMFILE = "map_boroda.osm"
+
+def setbounds(**kwargs):
+    res = {}
+    for key in kwargs.keys():
+        res[key] = float(kwargs[key])
+    return res
+
+        
+
+BOUNDS = setbounds(minlat="56.4667200", minlon="84.9401200", maxlat="56.4720100", maxlon="84.9543300")
+
 CONFIG = {
-    "osm_file": "map_res_2.osm",
-    "output_json": "map_grid2.json",
-    "image_width": 1882,
-    "image_height": 1346,
-    "cell_size_px": 6,
-    "bounds": {
-        "minlat": 56.4662300,
-        "maxlat": 56.4716400,
-        "minlon": 84.9405100,
-        "maxlon": 84.9541900
-    },
+    "output_json": "map_grid_for2.json",
+    "image_width": 7744,
+    "image_height": 5216,
+    "cell_size_px": 24,
+    "bounds": BOUNDS,
     "weights": {
         'water': 9999999,
         'fence': 999999,
@@ -244,7 +250,7 @@ def finalize_unmarked(matrix):
     for r in range(len(matrix)):
         for c in range(len(matrix[0])):
             if matrix[r][c] == -1:
-                matrix[r][c] = 1  # Считаем неизвестное место травой/землей
+                matrix[r][c] = 500  # Считаем неизвестное место травой/землей
     return matrix
 
 def main():
@@ -265,15 +271,18 @@ def main():
     matrix = [[default_weight for _ in range(cols)] for _ in range(rows)]
     
     print("Парсинг OSM файла...")
-    features = parse_osm(CONFIG['osm_file'])
+    features = parse_osm(OSMFILE)
     print(f"Найдено объектов: {len(features)}")
     
+    print(CONFIG)
     print("Растеризация (нанесение на сетку)...")
     
     # Для оптимизации: проходим по объектам, а не по клеткам
     for feat in features:
         geom = feat['geometry']
         weight = get_weight_from_tags(feat['tags'])
+        if weight != 500 or weight != 1000:
+            continue
         
         if weight == default_weight:
             continue
@@ -292,13 +301,50 @@ def main():
                 cell_poly = get_cell_bounds(r, c, bounds, rows, cols)
                 if geom.intersects(cell_poly):
                     # Обновляем вес, если новый вес больше текущего (приоритет препятствий)
+                    if weight == -1:
+                        continue
                     if weight > matrix[r][c]:
                         matrix[r][c] = weight
 
-    print("Заполнение промежутков...")
-    matrix = fill_gaps(matrix, iterations=2)  # 2 прохода захватят большинство щелей
+    for feat in features:
+        geom = feat['geometry']
+        weight = get_weight_from_tags(feat['tags'])
+        # if weight == 500 or weight == 1000:
+        #     continue
+        
+        if weight == default_weight:
+            continue
+            
+        # Получаем ограничивающий прямоугольник объекта (bounding box)
+        min_x, min_y, max_x, max_y = geom.bounds
+        
+        # Находим диапазон клеток, которые пересекает этот bbox
+        start_row, start_col = lat_lon_to_grid(max_y, min_x, bounds, rows, cols) # min_x -> left col
+        end_row, end_col = lat_lon_to_grid(min_y, max_x, bounds, rows, cols)     # max_x -> right col
+        
+        # Проходим по всем клеткам в диапазоне bbox
+        for r in range(start_row, end_row + 1):
+            for c in range(start_col, end_col + 1):
+                # Точная проверка пересечения
+                cell_poly = get_cell_bounds(r, c, bounds, rows, cols)
+                if geom.intersects(cell_poly):
+                    # Обновляем вес, если новый вес больше текущего (приоритет препятствий)
+                    if weight == -1:
+                        continue
+                    if weight > 6000:
+                        matrix[r][c] = weight
+                    elif weight == 1000:
+                        matrix[r][c] = weight
+                    elif weight == 1 or weight == 100 or weight == 200:
+                        matrix[r][c] = weight
+                    elif weight > matrix[r][c]:
+                         matrix[r][c] = weight
 
-    matrix = finalize_unmarked(matrix)
+
+    # print("Заполнение промежутков...")
+    # matrix = fill_gaps(matrix, iterations=1)  # 2 прохода захватят большинство щелей
+
+    # matrix = finalize_unmarked(matrix)
     
     # Сбор статистики
     stats = defaultdict(int)
