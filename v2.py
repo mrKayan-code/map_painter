@@ -281,7 +281,7 @@ def main():
     for feat in features:
         geom = feat['geometry']
         weight = get_weight_from_tags(feat['tags'])
-        if weight != 500 or weight != 1000:
+        if weight != 500:
             continue
         
         if weight == default_weight:
@@ -309,8 +309,8 @@ def main():
     for feat in features:
         geom = feat['geometry']
         weight = get_weight_from_tags(feat['tags'])
-        # if weight == 500 or weight == 1000:
-        #     continue
+        if weight == 500:
+            continue
         
         if weight == default_weight:
             continue
@@ -331,6 +331,8 @@ def main():
                     # Обновляем вес, если новый вес больше текущего (приоритет препятствий)
                     if weight == -1:
                         continue
+                    if weight == 1:
+                        matrix[r][c] = weight
                     if weight > 6000:
                         matrix[r][c] = weight
                     elif weight == 1000:
@@ -341,10 +343,10 @@ def main():
                          matrix[r][c] = weight
 
 
-    # print("Заполнение промежутков...")
-    # matrix = fill_gaps(matrix, iterations=1)  # 2 прохода захватят большинство щелей
+    print("Заполнение промежутков...")
+    matrix = fill_gaps(matrix, iterations=1)  # 2 прохода захватят большинство щелей
 
-    # matrix = finalize_unmarked(matrix)
+    matrix = finalize_unmarked(matrix)
     
     # Сбор статистики
     stats = defaultdict(int)
