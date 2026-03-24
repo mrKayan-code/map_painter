@@ -150,7 +150,7 @@
             <label>🎨 Кисть (Вес):</label><br>
             <div class="palette">
                 <button class="brush-btn b-walk active" onclick="setBrush(1, this)" title="Проходимость: 1 (Тротуар/Дорожка)"></button>
-                <button class="brush-btn b-road-service" onclick="setBrush(100, this)" title="Проходимость: 100 (Service)"></button>
+                <button class="brush-btn b-road-service" onclick="setBrush(3, this)" title="Проходимость: 3 (Service)"></button>
                 <button class="brush-btn b-road-residential" onclick="setBrush(200, this)" title="Проходимость: 200 (Residential)"></button>
                 <button class="brush-btn b-road-secondary" onclick="setBrush(1000, this)" title="Проходимость: 1000 (Secondary)"></button>
                 <button class="brush-btn b-road-primary" onclick="setBrush(2000, this)" title="Проходимость: 2000 (Primary)"></button>
@@ -198,7 +198,7 @@
     const WEIGHT_COLORS = {
         '-1':        'rgba(255, 0, 0, 0.9)',       // Unmarked - красный
         '1':         'rgba(30, 185, 212, 0.8)',    // Walk - голубой
-        '100':       'rgba(150, 100, 40, 0.6)',    // Road Service - коричневый
+        '3':       'rgba(150, 100, 40, 0.6)',    // Road Service - коричневый
         '200':       'rgba(180, 120, 50, 0.6)',    // Road Residential - светло-коричневый
         '500':       'rgba(40, 156, 36, 0.3)',     // Grass - зелёный
         '1000':      'rgba(119, 40, 40, 0.6)',     // Road Secondary / Building - тёмно-красный / коричневый
